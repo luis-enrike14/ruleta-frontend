@@ -6,8 +6,8 @@ import './App.css';
 // ⚠️ Tu número de WhatsApp real con clave de país
 const TELEFONO_WHATSAPP = "526471063084";
 
-// 🌐 URL de tu backend desplegado en Render
-const API_BASE_URL = "https://ruleta-backend-drpn.onrender.com";
+// 🌐 URL de tu backend desplegado en Render o local
+const API_BASE_URL ="https://ruleta-backend-drpn.onrender.com";
 
 function App() {
   const urlParams = new URLSearchParams(window.location.search);
@@ -22,35 +22,51 @@ function App() {
   const [mensajeEnviado, setMensajeEnviado] = useState(false);
   const [bloquearGiro, setBloquearGiro] = useState(false);
   const [textoBoton, setTextoBoton] = useState('¡GIRAR RULETA!');
-  
 
   const canvasRef = useRef(null);
   const anguloActualRef = useRef(0);
 
   // Estados Admin
   const [folios, setFolios] = useState([]);
-  const [nuevosFoliosInput, setNuevosFoliosInput] = useState('');
   const [mensajeAdmin, setMensajeAdmin] = useState(null);
 
-  // Estados para la tabla interactiva de 100 números en el panel admin
-  const [numerosRifa, setNumerosRifa] = useState(() => {
-    const saved = localStorage.getItem('rifa_100_numeros');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    const initial = {};
-    for (let i = 1; i <= 100; i++) {
-      const numStr = i === 100 ? '00' : (i < 10 ? `0${i}` : `${i}`);
-      initial[numStr] = { participante: '', premio: '--' };
-    }
-    return initial;
-  });
-
+  // Estados para la tabla interactiva de 100 números sincronizada con el Backend (SQLite)
+  const [numerosRifa, setNumerosRifa] = useState({});
   const [searchTermRifa, setSearchTermRifa] = useState('');
+  const [loadingRifa, setLoadingRifa] = useState(true);
 
+  // 1. Cargar los números desde el Backend al iniciar la app
   useEffect(() => {
-    localStorage.setItem('rifa_100_numeros', JSON.stringify(numerosRifa));
-  }, [numerosRifa]);
+    const cargarNumerosRifa = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/rifa/numeros`);
+        const data = await res.json();
+
+        if (data && Object.keys(data).length > 0) {
+          setNumerosRifa(data);
+        } else {
+          const initial = {};
+          for (let i = 1; i <= 100; i++) {
+            const numStr = i === 100 ? '00' : (i < 10 ? `0${i}` : `${i}`);
+            initial[numStr] = { participante: '', premio: '--' };
+          }
+          setNumerosRifa(initial);
+        }
+      } catch (error) {
+        console.error("Error al cargar los números de la rifa:", error);
+        const initial = {};
+        for (let i = 1; i <= 100; i++) {
+          const numStr = i === 100 ? '00' : (i < 10 ? `0${i}` : `${i}`);
+          initial[numStr] = { participante: '', premio: '--' };
+        }
+        setNumerosRifa(initial);
+      } finally {
+        setLoadingRifa(false);
+      }
+    };
+
+    cargarNumerosRifa();
+  }, []);
 
   const handleParticipanteChange = (numStr, value) => {
     setNumerosRifa(prev => ({
@@ -237,12 +253,9 @@ function App() {
   const manejarGiro = async () => {
     if (!codigo.trim() || girando || bloquearGiro) return;
 
-    // 🔊 1. Crear el sonido de ruleta en bucle (Loop) tipo casino
     const audioGiro = new Audio("https://assets.mixkit.co/active_storage/sfx/1613/1613-preview.mp3");
-    audioGiro.loop = true; // Se repite continuamente mientras gira
+    audioGiro.loop = true;
     audioGiro.play().catch(e => console.log("Audio de giro bloqueado por navegador", e));
-
-
 
     setGirando(true);
     setMensaje(null);
@@ -270,7 +283,7 @@ function App() {
 
       if (!res.ok) {
         animacionActiva = false;
-        audioGiro.pause(); // Limpieza si hay error
+        audioGiro.pause();
         setMensaje({ tipo: 'error', texto: data.error });
         setGirando(false);
         setBloquearGiro(true);
@@ -299,20 +312,16 @@ function App() {
       let inicioFrenadoTime = null;
       const duracionFrenado = 8000;
 
-      let audioYaPausado = false; // 👈 Bandera local y privada de este giro
-
       const frenarRuleta = (tiempo) => {
         if (!inicioFrenadoTime) inicioFrenadoTime = tiempo;
         let progreso = (tiempo - inicioFrenadoTime) / duracionFrenado;
         if (progreso > 1) progreso = 1;
 
-        // 🛑 TRUCO DE PREVENCIÓN: Si el frenado llega al 90%, cortamos el sonido
-        // un instante antes para compensar el retraso del navegador.
         if (progreso >= 0.80 && !window.audioDetenido) {
           window.audioDetenido = true;
           audioGiro.pause();
           audioGiro.currentTime = 0;
-          audioGiro.src = ""; // 👈 Limpiamos la ruta del audio para vaciar la caché
+          audioGiro.src = "";
         }
 
         let easeProgreso = 1 - Math.pow(1 - progreso, 3);
@@ -323,7 +332,6 @@ function App() {
         if (progreso < 1) {
           requestAnimationFrame(frenarRuleta);
         } else {
-          // 🛑 LA RULETA SE DETUVO POR COMPLETO: Detenemos el sonido de giro
           audioGiro.pause();
           audioGiro.currentTime = 0;
           audioGiro.src = "";
@@ -349,12 +357,11 @@ function App() {
               setTextoBoton('¡PREMIO OBTENIDO!');
 
               confetti({ particleCount: 150, spread: 90, origin: { y: 0.6 } });
-              // 🔊 2. Reproducir sonido de victoria junto con el confeti
               try {
                 const audioGanador = new Audio("https://assets.mixkit.co/active_storage/sfx/2019/2019-preview.mp3");
                 audioGanador.volume = 0.7;
                 audioGanador.play().catch(e => console.log("Audio de ganador bloqueado por navegador", e));
-              } catch (err) {}
+              } catch (err) { }
 
               setInfoPremio({
                 codigo: codigo.trim().toUpperCase(),
@@ -373,7 +380,7 @@ function App() {
 
     } catch (error) {
       animacionActiva = false;
-      audioGiro.pause(); // Detener sonido si ocurre error de red
+      audioGiro.pause();
       setMensaje({ tipo: 'error', texto: "Error al conectar con el servidor." });
       setGirando(false);
       setTextoBoton('¡GIRAR RULETA!');
@@ -500,11 +507,23 @@ function App() {
   );
 
   return (
-    <div className="ruleta-container">
+    <div className="ruleta-container" style={{ width: '100%', maxWidth: '1200px', margin: '0 auto', padding: '15px', boxSizing: 'border-box' }}>
       {esModoAdminURL && (
-        <div className="nav-tabs" style={{ marginBottom: '25px' }}>
-          <button className={`tab-btn ${vista === 'ruleta' ? 'activo' : ''}`} onClick={() => setVista('ruleta')} style={{ marginRight: '10px', padding: '10px 20px', cursor: 'pointer' }}>🎰 Vista Ruleta</button>
-          <button className={`tab-btn ${vista === 'admin' ? 'activo' : ''}`} onClick={() => setVista('admin')} style={{ padding: '10px 20px', cursor: 'pointer' }}>⚙️ Panel Admin</button>
+        <div className="nav-tabs" style={{ marginBottom: '25px', textAlign: 'center' }}>
+          <button 
+            className={`tab-btn ${vista === 'ruleta' ? 'activo' : ''}`} 
+            onClick={() => setVista('ruleta')} 
+            style={{ marginRight: '10px', padding: '10px 20px', cursor: 'pointer' }}
+          >
+            🎰 Vista Ruleta
+          </button>
+          <button 
+            className={`tab-btn ${vista === 'admin' ? 'activo' : ''}`} 
+            onClick={() => setVista('admin')} 
+            style={{ padding: '10px 20px', cursor: 'pointer' }}
+          >
+            ⚙️ Panel Admin
+          </button>
         </div>
       )}
 
@@ -577,7 +596,7 @@ function App() {
           )}
         </>
       ) : (
-        <div className="panel-admin" style={{ color: '#ffffff', backgroundColor: '#0f172a', padding: '20px', borderRadius: '12px', border: '1px solid #334155' }}>
+        <div className="panel-admin" style={{ width: '100%', boxSizing: 'border-box', color: '#ffffff', backgroundColor: '#0f172a', padding: '20px', borderRadius: '12px', border: '1px solid #334155', margin: '0 auto' }}>
           <h2>Panel de Administración</h2>
 
           <div className="seccion-crear" style={{ marginBottom: '20px', padding: '15px', background: '#1e293b', borderRadius: '8px' }}>
@@ -601,8 +620,8 @@ function App() {
           {mensajeAdmin && <div className="caja-mensaje-admin" style={{ padding: '10px', background: 'rgba(16, 185, 129, 0.2)', color: '#34d399', border: '1px solid #10b981', marginBottom: '15px', borderRadius: '6px' }}>{mensajeAdmin}</div>}
 
           {/* --- TABLA UNIFICADA DE 100 NÚMEROS (DOS COLUMNAS EN UNA SOLA VISTA) --- */}
-          <div style={{ marginTop: '30px', marginBottom: '30px', background: '#1e293b', padding: '20px', borderRadius: '12px', border: '2px solid #d4af37' }}>
-    
+          <div style={{ width: '100%', boxSizing: 'border-box', marginTop: '30px', marginBottom: '30px', background: '#1e293b', padding: '20px', borderRadius: '12px', border: '2px solid #d4af37' }}>
+            
             <div style={{ textAlign: 'center', marginBottom: '20px' }}>
               <h3 style={{ color: '#ffd700', margin: '0 0 5px 0', fontSize: '22px' }}>
                 CONTROL DE GANADORES - TABLA DE 100 NÚMEROS
@@ -633,17 +652,18 @@ function App() {
             </div>
 
             {/* Contenedor Principal en Paralelo (Grid de 2 Columnas exactas) */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', overflowX: 'auto' }}>
-      
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '15px', width: '100%', boxSizing: 'border-box' }}>
+              
               {/* BLOQUE IZQUIERDO: Del 01 al 50 */}
-              <div style={{ background: '#0f172a', borderRadius: '8px', padding: '10px', border: '1px solid #334155' }}>
+              <div style={{ background: '#0f172a', borderRadius: '8px', padding: '10px', border: '1px solid #334155', minWidth: 0 }}>
                 <div style={{ background: '#1e293b', padding: '8px', borderRadius: '6px', marginBottom: '10px', textAlign: 'center' }}>
                   <span style={{ color: '#38bdf8', fontWeight: 'bold', fontSize: '13px' }}>COLUMNA IZQUIERDA (01 - 50)</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', maxHeight: '550px', overflowY: 'auto', paddingRight: '4px' }}>
                   {Array.from({ length: 50 }, (_, i) => {
                     const num = i + 1 < 10 ? `0${i + 1}` : `${i + 1}`;
-                    const match = searchTermRifa === '' || num.includes(searchTermRifa) || numerosRifa[num].participante.toLowerCase().includes(searchTermRifa.toLowerCase());
+                    const item = numerosRifa[num] || { participante: '', premio: '--' };
+                    const match = searchTermRifa === '' || num.includes(searchTermRifa) || item.participante.toLowerCase().includes(searchTermRifa.toLowerCase());
                     if (!match) return null;
 
                     return (
@@ -652,12 +672,12 @@ function App() {
                         <input 
                           type="text" 
                           placeholder="Participante"
-                          value={numerosRifa[num].participante}
+                          value={item.participante}
                           onChange={(e) => handleParticipanteChange(num, e.target.value)}
-                          style={{ flex: 2, background: '#0f172a', border: '1px solid #475569', color: '#fff', padding: '3px 6px', borderRadius: '4px', fontSize: '11px' }}
+                          style={{ flex: 2, background: '#0f172a', border: '1px solid #475569', color: '#fff', padding: '3px 6px', borderRadius: '4px', fontSize: '11px', minWidth: 0 }}
                         />
                         <select 
-                          value={numerosRifa[num].premio}
+                          value={item.premio}
                           onChange={(e) => handlePremioChange(num, e.target.value)}
                           style={{ flex: 1.5, background: '#0f172a', border: '1px solid #475569', color: '#38bdf8', padding: '3px 6px', borderRadius: '4px', fontSize: '11px' }}
                         >
@@ -675,9 +695,9 @@ function App() {
                   })}
                 </div>
               </div>
-      
+              
               {/* BLOQUE DERECHO: Del 51 al 00 */}
-              <div style={{ background: '#0f172a', borderRadius: '8px', padding: '10px', border: '1px solid #334155' }}>
+              <div style={{ background: '#0f172a', borderRadius: '8px', padding: '10px', border: '1px solid #334155', minWidth: 0 }}>
                 <div style={{ background: '#1e293b', padding: '8px', borderRadius: '6px', marginBottom: '10px', textAlign: 'center' }}>
                   <span style={{ color: '#38bdf8', fontWeight: 'bold', fontSize: '13px' }}>COLUMNA DERECHA (51 - 00)</span>
                 </div>
@@ -685,7 +705,8 @@ function App() {
                   {Array.from({ length: 50 }, (_, i) => {
                     const actualNum = i + 51;
                     const num = actualNum === 100 ? '00' : (actualNum < 10 ? `0${actualNum}` : `${actualNum}`);
-                    const match = searchTermRifa === '' || num.includes(searchTermRifa) || numerosRifa[num].participante.toLowerCase().includes(searchTermRifa.toLowerCase());
+                    const item = numerosRifa[num] || { participante: '', premio: '--' };
+                    const match = searchTermRifa === '' || num.includes(searchTermRifa) || item.participante.toLowerCase().includes(searchTermRifa.toLowerCase());
                     if (!match) return null;
 
                     return (
@@ -694,12 +715,12 @@ function App() {
                         <input 
                           type="text" 
                           placeholder="Participante"
-                          value={numerosRifa[num].participante}
+                          value={item.participante}
                           onChange={(e) => handleParticipanteChange(num, e.target.value)}
-                          style={{ flex: 2, background: '#0f172a', border: '1px solid #475569', color: '#fff', padding: '3px 6px', borderRadius: '4px', fontSize: '11px' }}
+                          style={{ flex: 2, background: '#0f172a', border: '1px solid #475569', color: '#fff', padding: '3px 6px', borderRadius: '4px', fontSize: '11px', minWidth: 0 }}
                         />
                         <select 
-                          value={numerosRifa[num].premio}
+                          value={item.premio}
                           onChange={(e) => handlePremioChange(num, e.target.value)}
                           style={{ flex: 1.5, background: '#0f172a', border: '1px solid #475569', color: '#38bdf8', padding: '3px 6px', borderRadius: '4px', fontSize: '11px' }}
                         >
@@ -720,17 +741,13 @@ function App() {
 
             </div>
           </div>
-        </div>
 
-        </div>
-      </div>
+          <hr style={{ borderColor: '#334155', margin: '20px 0' }} />
 
-          <hr style={{ borderColor: '#334155' }} />
+          <div className="encabezado-tabla" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', margin: '15px 0', gap: '10px' }}>
+            <h3 style={{ margin: 0 }}>Lista de Folios Registrados ({folios.length} / 100)</h3>
 
-          <div className="encabezado-tabla" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '15px 0' }}>
-            <h3>Lista de Folios Registrados ({folios.length} / 100)</h3>
-
-            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               <button
                 onClick={descargarImagenGanadores}
                 style={{ padding: '8px 16px', background: '#10b981', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: '6px', fontWeight: 'bold' }}
@@ -739,148 +756,147 @@ function App() {
               </button>
 
               {folios.length > 0 && (
-                <button className="btn-eliminar-todos" onClick={eliminarTodosLosFolios} style={{ padding: '6px 12px', background: '#dc2626', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: '6px' }}>🗑️ Eliminar TODOS</button>
+                <button className="btn-eliminar-todos" onClick={eliminarTodosLosFolios} style={{ padding: '8px 12px', background: '#dc2626', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: '6px' }}>🗑️ Eliminar TODOS</button>
               )}
             </div>
           </div>
 
-          {/* TABLA DE ADMINISTRACIÓN */}
-          <div className="tabla-container" style={{ maxHeight: '400px', overflowY: 'auto', border: '1px solid #334155', borderRadius: '6px', backgroundColor: '#0f172a', padding: '5px' }}>
-            <table className="tabla-folios" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', color: '#ffffff', fontSize: '0.95rem' }}>
+          {/* TABLA DE ADMINISTRACIÓN CON SCROLL HORIZONTAL FLUIDO */}
+          <div className="tabla-container" style={{ width: '100%', boxSizing: 'border-box', maxHeight: '400px', overflowX: 'auto', overflowY: 'auto', border: '1px solid #334155', borderRadius: '6px', backgroundColor: '#0f172a', padding: '5px' }}>
+            <table className="tabla-folios" style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', color: '#ffffff', fontSize: '0.95rem' }}>
               <thead>
                 <tr style={{ background: '#1e293b', color: '#cbd5e1', position: 'sticky', top: 0, zIndex: 1 }}>
-                  <th style={{ padding: '10px' }}>#</th>
-                  <th style={{ padding: '10px' }}>Folio</th>
-                  <th style={{ padding: '10px' }}>Premio Preasignado</th>
-                  <th style={{ padding: '10px' }}>Giros Extra</th>
-                  <th style={{ padding: '10px' }}>Estatus</th>
-                  <th style={{ padding: '10px' }}>Premio Obtenido</th>
-                  <th style={{ padding: '10px' }}>Acción</th>
+                  <th style={{ padding: '10px', width: '60px' }}>#</th>
+                  <th style={{ padding: '10px', width: '130px' }}>Folio</th>
+                  <th style={{ padding: '10px', width: '180px' }}>Premio Preasignado</th>
+                  <th style={{ padding: '10px', width: '100px', textAlign: 'center' }}>Giros Extra</th>
+                  <th style={{ padding: '10px', width: '120px' }}>Estatus</th>
+                  <th style={{ padding: '10px', width: '160px' }}>Premio Obtenido</th>
+                  <th style={{ padding: '10px', width: '80px', textAlign: 'center' }}>Acción</th>
                 </tr>
               </thead>
               <tbody>
                 {folios.map((f, index) => {
-                const esGanador = f.premio_asignado && f.premio_asignado !== "Suerte para la próxima" && f.premio_asignado !== "Sin asignar";
-                const numeroVisual = ((index + 1) % 100).toString().padStart(2, '0');
-                return (
-                  <tr key={f.id} style={{ borderBottom: '1px solid #334155', backgroundColor: f.usado ? 'rgba(239, 68, 68, 0.1)' : 'transparent' }}>
-                    <td style={{ padding: '10px', color: '#94a3b8' }}>{numeroVisual}</td>
-                    <td style={{ padding: '10px' }}><strong style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: '1rem' }}>{f.codigo}</strong></td>
-                    <td style={{ padding: '10px' }}>
-                      <span style={{
-                        padding: '4px 8px', borderRadius: '4px', fontSize: '0.85rem', fontWeight: 'bold',
-                        backgroundColor: esGanador ? 'rgba(16, 185, 129, 0.2)' : '#334155',
-                        color: esGanador ? '#34d399' : '#e2e8f0',
-                        border: esGanador ? '1px solid #10b981' : '1px solid #475569'
-                      }}>
-                        {f.premio_asignado === 'Sin asignar' ? '⚠️ Sin asignar' : (esGanador ? `🎁 ${f.premio_asignado}` : '❌ Suerte')}
-                      </span>
-                    </td>
-                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                      <span style={{ color: f.tipo_giro_extra > 0 ? '#fbbf24' : '#64748b', fontWeight: 'bold' }}>
-                        {f.tipo_giro_extra > 0 ? `+${f.tipo_giro_extra} 🎰` : '-'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '10px' }}>
-                      <span style={{ fontWeight: 'bold', color: f.usado ? '#f87171' : '#34d399' }}>
-                        {f.usado ? '🔴 Utilizado' : '🟢 Disponible'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '10px', color: '#cbd5e1' }}>{f.premio_ganado || '-'}</td>
-                    <td style={{ padding: '10px' }}>
-                      <button className="btn-eliminar-item" onClick={() => eliminarFolio(f.id, f.codigo)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '1.1rem' }} title="Eliminar folio">❌</button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* MÓDULO ESPECIAL PUBLICITARIO */}
-        <div style={{ position: 'absolute', left: '-9999px', top: '-9999px' }}>
-          <div
-            ref={reporteGanadoresRef}
-            style={{
-              width: '650px',
-              padding: '30px',
-              backgroundColor: '#0f172a',
-              color: '#ffffff',
-              fontFamily: '"Segoe UI", Roboto, sans-serif',
-              borderRadius: '16px',
-              border: '2px solid #d4af37',
-              boxSizing: 'border-box'
-            }}
-          >
-            <div style={{ textAlign: 'center', marginBottom: '25px' }}>
-              <h2 style={{ color: '#ffd700', margin: '0 0 5px 0', fontSize: '1.8rem', letterSpacing: '1px' }}>
-                🏆 REPORTE OFICIAL DE GANADORES 🏆
-              </h2>
-              <p style={{ color: '#94a3b8', margin: 0, fontSize: '0.95rem' }}>
-                Sorteo y Ruleta de la Suerte
-              </p>
-            </div>
-
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-              <thead>
-                <tr style={{ background: '#1e293b', color: '#ffd700', borderBottom: '2px solid #d4af37' }}>
-                  <th style={{ padding: '12px', textAlign: 'center' }}>#</th>
-                  <th style={{ padding: '12px' }}>Folio</th>
-                  <th style={{ padding: '12px' }}>Premio Obtenido</th>
-                  <th style={{ padding: '12px', textAlign: 'right' }}>Fecha y Hora</th>
-                </tr>
-              </thead>
-              <tbody>
-                {foliosGanadoresOficiales.length > 0 ? (
-                  foliosGanadoresOficiales.map((f, index) => {
-                    // Buscamos dentro de la lista principal de folios para extraer exactamente el número que le correspondía
-                    const folioOriginal = folios.find(item => item.id === f.id || item.codigo === f.codigo);
-                    const indiceOriginal = folioOriginal ? folios.indexOf(folioOriginal) : index;
-                    const numeroRealGanador = ((indiceOriginal + 1) % 100).toString().padStart(2, '0');
-
-                    return (
-                      <tr key={f.id || index} style={{ borderBottom: '1px solid #334155', background: index % 2 === 0 ? 'rgba(30, 41, 59, 0.3)' : 'transparent' }}>
-                        <td style={{ padding: '12px', textAlign: 'center', color: '#ffd700', fontWeight: 'bold' }}>
-                          {numeroRealGanador}
-                        </td>
-                        <td style={{ padding: '12px' }}>
-                          <strong style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: '1.1rem' }}>
-                            {f.codigo}
-                          </strong>
-                        </td>
-                        <td style={{ padding: '12px' }}>
-                          <span style={{ color: '#34d399', fontWeight: 'bold', fontSize: '1rem' }}>
-                            🎁 {f.premio_ganado}
-                          </span>
-                        </td>
-                        <td style={{ padding: '12px', textAlign: 'right', color: '#cbd5e1', fontSize: '0.85rem' }}>
-                          {f.fecha_uso || new Date().toLocaleDateString()}
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan="4" style={{ padding: '20px', textAlign: 'center', color: '#94a3b8' }}>
-                      Aún no hay ganadores registrados en este sorteo.
-                    </td>
-                  </tr>
-                )}
+                  const esGanador = f.premio_asignado && f.premio_asignado !== "Suerte para la próxima" && f.premio_asignado !== "Sin asignar";
+                  const numeroVisual = ((index + 1) % 100).toString().padStart(2, '0');
+                  return (
+                    <tr key={f.id} style={{ borderBottom: '1px solid #334155', backgroundColor: f.usado ? 'rgba(239, 68, 68, 0.1)' : 'transparent' }}>
+                      <td style={{ padding: '10px', color: '#94a3b8' }}>{numeroVisual}</td>
+                      <td style={{ padding: '10px' }}><strong style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: '1rem' }}>{f.codigo}</strong></td>
+                      <td style={{ padding: '10px' }}>
+                        <span style={{
+                          padding: '4px 8px', borderRadius: '4px', fontSize: '0.85rem', fontWeight: 'bold',
+                          backgroundColor: esGanador ? 'rgba(16, 185, 129, 0.2)' : '#334155',
+                          color: esGanador ? '#34d399' : '#e2e8f0',
+                          border: esGanador ? '1px solid #10b981' : '1px solid #475569'
+                        }}>
+                          {f.premio_asignado === 'Sin asignar' ? '⚠️ Sin asignar' : (esGanador ? `🎁 ${f.premio_asignado}` : '❌ Suerte')}
+                        </span>
+                      </td>
+                      <td style={{ padding: '10px', textAlign: 'center' }}>
+                        <span style={{ color: f.tipo_giro_extra > 0 ? '#fbbf24' : '#64748b', fontWeight: 'bold' }}>
+                          {f.tipo_giro_extra > 0 ? `+${f.tipo_giro_extra} 🎰` : '-'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '10px' }}>
+                        <span style={{ fontWeight: 'bold', color: f.usado ? '#f87171' : '#34d399' }}>
+                          {f.usado ? '🔴 Utilizado' : '🟢 Disponible'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '10px', color: '#cbd5e1' }}>{f.premio_ganado || '-'}</td>
+                      <td style={{ padding: '10px', textAlign: 'center' }}>
+                        <button className="btn-eliminar-item" onClick={() => eliminarFolio(f.id, f.codigo)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '1.1rem' }} title="Eliminar folio">❌</button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+          </div>
 
-            <div style={{ marginTop: '25px', textAlign: 'center', borderTop: '1px solid #334155', paddingTop: '15px' }}>
-              <p style={{ color: '#fbbf24', margin: 0, fontWeight: 'bold', fontSize: '0.9rem' }}>
-                ¡Felicidades a todos los ganadores! 🎉
-              </p>
+          {/* MÓDULO ESPECIAL PUBLICITARIO */}
+          <div style={{ position: 'absolute', left: '-9999px', top: '-9999px' }}>
+            <div
+              ref={reporteGanadoresRef}
+              style={{
+                width: '650px',
+                padding: '30px',
+                backgroundColor: '#0f172a',
+                color: '#ffffff',
+                fontFamily: '"Segoe UI", Roboto, sans-serif',
+                borderRadius: '16px',
+                border: '2px solid #d4af37',
+                boxSizing: 'border-box'
+              }}
+            >
+              <div style={{ textAlign: 'center', marginBottom: '25px' }}>
+                <h2 style={{ color: '#ffd700', margin: '0 0 5px 0', fontSize: '1.8rem', letterSpacing: '1px' }}>
+                  🏆 REPORTE OFICIAL DE GANADORES 🏆
+                </h2>
+                <p style={{ color: '#94a3b8', margin: 0, fontSize: '0.95rem' }}>
+                  Sorteo y Ruleta de la Suerte
+                </p>
+              </div>
+
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ background: '#1e293b', color: '#ffd700', borderBottom: '2px solid #d4af37' }}>
+                    <th style={{ padding: '12px', textAlign: 'center' }}>#</th>
+                    <th style={{ padding: '12px' }}>Folio</th>
+                    <th style={{ padding: '12px' }}>Premio Obtenido</th>
+                    <th style={{ padding: '12px', textAlign: 'right' }}>Fecha y Hora</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {foliosGanadoresOficiales && foliosGanadoresOficiales.length > 0 ? (
+                    foliosGanadoresOficiales.map((f, index) => {
+                      const folioOriginal = folios.find(item => item.id === f.id || item.codigo === f.codigo);
+                      const indiceOriginal = folioOriginal ? folios.indexOf(folioOriginal) : index;
+                      const numeroRealGanador = ((indiceOriginal + 1) % 100).toString().padStart(2, '0');
+
+                      return (
+                        <tr key={f.id || index} style={{ borderBottom: '1px solid #334155', background: index % 2 === 0 ? 'rgba(30, 41, 59, 0.3)' : 'transparent' }}>
+                          <td style={{ padding: '12px', textAlign: 'center', color: '#ffd700', fontWeight: 'bold' }}>
+                            {numeroRealGanador}
+                          </td>
+                          <td style={{ padding: '12px' }}>
+                            <strong style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: '1.1rem' }}>
+                              {f.codigo}
+                            </strong>
+                          </td>
+                          <td style={{ padding: '12px' }}>
+                            <span style={{ color: '#34d399', fontWeight: 'bold', fontSize: '1rem' }}>
+                              🎁 {f.premio_ganado}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px', textAlign: 'right', color: '#cbd5e1', fontSize: '0.85rem' }}>
+                            {f.fecha_uso || new Date().toLocaleDateString()}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan="4" style={{ padding: '20px', textAlign: 'center', color: '#94a3b8' }}>
+                        Aún no hay ganadores registrados en este sorteo.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+
+              <div style={{ marginTop: '25px', textAlign: 'center', borderTop: '1px solid #334155', paddingTop: '15px' }}>
+                <p style={{ color: '#fbbf24', margin: 0, fontWeight: 'bold', fontSize: '0.9rem' }}>
+                  ¡Felicidades a todos los ganadores! 🎉
+                </p>
+              </div>
             </div>
           </div>
-        </div>
 
-      </div>
-    )}
-  </div>
-);
+        </div>
+      )}
+    </div>
+  );
 }
 
-export default App;          
+export default App;
