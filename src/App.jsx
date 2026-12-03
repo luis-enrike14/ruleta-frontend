@@ -7,7 +7,15 @@ import './App.css';
 const TELEFONO_WHATSAPP = "526471063084";
 
 // 🌐 URL de tu backend desplegado en Render o local
-const API_BASE_URL ="https://ruleta-backend-drpn.onrender.com";
+const API_BASE_URL = "https://ruleta-backend-drpn.onrender.com";
+
+const PREMIOS_INICIALES = [
+  { premio: "$300 pesos", cantidad: 1 },
+  { premio: "$250 pesos", cantidad: 1 },
+  { premio: "$150 pesos", cantidad: 1 },
+  { premio: "$50 pesos", cantidad: 4 },
+  { premio: "Bono de $20 pesos", cantidad: 30 }
+];
 
 function App() {
   const urlParams = new URLSearchParams(window.location.search);
@@ -15,6 +23,7 @@ function App() {
 
   const [vista, setVista] = useState(esModoAdminURL ? 'admin' : 'ruleta');
   const [secciones, setSecciones] = useState([]);
+  const [premiosConfig, setPremiosConfig] = useState(PREMIOS_INICIALES);
   const [codigo, setCodigo] = useState('');
   const [girando, setGirando] = useState(false);
   const [mensaje, setMensaje] = useState(null);
@@ -30,12 +39,24 @@ function App() {
   const [folios, setFolios] = useState([]);
   const [mensajeAdmin, setMensajeAdmin] = useState(null);
 
-  // Estados para la tabla interactiva de 100 números sincronizada con el Backend (SQLite)
+  // Estados para la tabla interactiva de 100 números sincronizada con el Backend
   const [numerosRifa, setNumerosRifa] = useState({});
   const [searchTermRifa, setSearchTermRifa] = useState('');
   const [loadingRifa, setLoadingRifa] = useState(true);
 
-  // 1. Cargar los números desde el Backend al iniciar la app
+  const cargarConfiguracionRuleta = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/ruleta-config`);
+      const data = await res.json();
+      setSecciones(data.secciones || []);
+      if (Array.isArray(data.premiosConfig) && data.premiosConfig.length > 0) {
+        setPremiosConfig(data.premiosConfig);
+      }
+    } catch (err) {
+      console.error("Error al cargar la ruleta:", err);
+    }
+  };
+
   useEffect(() => {
     const cargarNumerosRifa = async () => {
       try {
@@ -66,6 +87,7 @@ function App() {
     };
 
     cargarNumerosRifa();
+    cargarConfiguracionRuleta();
   }, []);
 
   const handleParticipanteChange = (numStr, value) => {
@@ -82,10 +104,37 @@ function App() {
     }));
   };
 
-  // Referencia exclusiva para la tarjeta publicitaria de ganadores
+  // Funciones para editar premios dinámicos
+  const handleCambiarNombrePremio = (index, nuevoNombre) => {
+    setPremiosConfig(prev =>
+      prev.map((item, idx) => (idx === index ? { ...item, premio: nuevoNombre } : item))
+    );
+  };
+
+  const handleCambiarCantidadPremio = (index, nuevaCantidad) => {
+    const parsed = Math.max(0, parseInt(nuevaCantidad, 10) || 0);
+    setPremiosConfig(prev =>
+      prev.map((item, idx) => (idx === index ? { ...item, cantidad: parsed } : item))
+    );
+  };
+
+  const agregarFilaPremio = () => {
+    setPremiosConfig(prev => [...prev, { premio: "", cantidad: 1 }]);
+  };
+
+  const eliminarFilaPremio = (index) => {
+    setPremiosConfig(prev => prev.filter((_, idx) => idx !== index));
+  };
+
+  const totalPremiosConfigurados = premiosConfig.reduce(
+    (acc, item) => acc + (Math.max(0, parseInt(item.cantidad, 10) || 0)),
+    0
+  );
+  const totalFoliosActuales = folios.length > 0 ? folios.length : 100;
+  const restantesSuerte = Math.max(0, totalFoliosActuales - totalPremiosConfigurados);
+
   const reporteGanadoresRef = useRef(null);
 
-  // Dibujar la ruleta
   const dibujarRuleta = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -106,7 +155,6 @@ function App() {
 
     ctx.clearRect(0, 0, width, height);
 
-    // Marco dorado
     ctx.save();
     ctx.beginPath();
     ctx.arc(centroX, centroY, radio + 10, 0, 2 * Math.PI);
@@ -125,7 +173,6 @@ function App() {
     ctx.fill();
     ctx.restore();
 
-    // Gajitos
     const coloresLujo = [
       { base: '#8b0000', luz: '#ff4d4d', sombra: '#4a0000' },
       { base: '#0f172a', luz: '#334155', sombra: '#020617' },
@@ -168,7 +215,7 @@ function App() {
         ? (seccion.texto || seccion.nombre || seccion.premio || JSON.stringify(seccion))
         : String(seccion);
 
-      const tamanoFuente = textoPremio.length > 12 ? 'bold 11px' : 'bold 14px';
+      const tamanoFuente = textoPremio.length > 14 ? 'bold 10px' : (textoPremio.length > 11 ? 'bold 11px' : 'bold 13px');
       ctx.font = `${tamanoFuente} "Segoe UI", sans-serif`;
 
       ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
@@ -180,7 +227,6 @@ function App() {
       ctx.restore();
     });
 
-    // Pernos
     for (let i = 0; i < totalPremios; i++) {
       const anguloPin = i * anguloPorGajo + anguloActual;
       const pinX = centroX + Math.cos(anguloPin) * (radio + 3);
@@ -200,7 +246,6 @@ function App() {
       ctx.restore();
     }
 
-    // Centro
     ctx.save();
     ctx.beginPath();
     ctx.arc(centroX, centroY, 32, 0, 2 * Math.PI);
@@ -225,13 +270,6 @@ function App() {
   };
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/api/ruleta-config`)
-      .then((res) => res.json())
-      .then((data) => setSecciones(data.secciones || []))
-      .catch((err) => console.error("Error al cargar la ruleta:", err));
-  }, []);
-
-  useEffect(() => {
     if (vista === 'ruleta' && secciones.length > 0) {
       dibujarRuleta();
     }
@@ -247,6 +285,7 @@ function App() {
   useEffect(() => {
     if (vista === 'admin') {
       cargarFoliosAdmin();
+      cargarConfiguracionRuleta();
     }
   }, [vista]);
 
@@ -422,16 +461,29 @@ function App() {
   };
 
   const asignarPremios = async () => {
-    if (!window.confirm("🎲 ¿Repartir aleatoriamente los 33 premios entre los códigos actuales?")) return;
+    const premiosValidos = premiosConfig
+      .map(p => ({ premio: p.premio.trim(), cantidad: Math.max(0, parseInt(p.cantidad, 10) || 0) }))
+      .filter(p => p.premio.length > 0 && p.cantidad > 0);
+
+    if (premiosValidos.length === 0) {
+      setMensajeAdmin('Agrega al menos un premio con nombre y cantidad mayor a 0.');
+      return;
+    }
+
+    const total = premiosValidos.reduce((acc, p) => acc + p.cantidad, 0);
+    if (!window.confirm(`🎲 ¿Guardar esta lista (${total} premios asignados) y repartirlos aleatoriamente entre los códigos actuales?`)) return;
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/admin/asignar-premios`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ premios: premiosValidos })
       });
       const data = await res.json();
       if (res.ok) {
-        setMensajeAdmin(`¡Premios distribuidos correctamente!`);
+        if (data.secciones) setSecciones(data.secciones);
+        if (data.premios) setPremiosConfig(data.premios);
+        setMensajeAdmin(`¡Premios guardados y distribuidos, y ruleta actualizada!`);
         cargarFoliosAdmin();
       } else {
         setMensajeAdmin(data.error || 'Error al asignar premios.');
@@ -606,9 +658,89 @@ function App() {
           </div>
 
           <div className="seccion-crear" style={{ marginBottom: '20px', padding: '15px', background: '#1e293b', borderRadius: '8px' }}>
-            <h3>🎁 Paso 2: Asignar Premios Aleatorios</h3>
-            <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>Reparte los 37 premios (1 de $300, 1 de $250, 1 de $150, 4 de $50, 30 de $20) de forma aleatoria.</p>
-            <button onClick={asignarPremios} style={{ padding: '10px 20px', background: '#16a34a', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: '6px', fontWeight: 'bold' }}>Asignar Premios</button>
+            <h3>🎁 Paso 2: Configurar y Asignar Premios</h3>
+            <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
+              Define la cantidad y el valor de cada premio. La ruleta se adaptará automáticamente a tu lista y el resto de los {totalFoliosActuales} códigos quedarán como "Suerte para la próxima".
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
+              {premiosConfig.map((item, idx) => (
+                <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    placeholder="Ej. $100 pesos o Bono de $30"
+                    value={item.premio}
+                    onChange={(e) => handleCambiarNombrePremio(idx, e.target.value)}
+                    style={{
+                      flex: 2,
+                      minWidth: '170px',
+                      padding: '8px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #475569',
+                      backgroundColor: '#0f172a',
+                      color: '#fff',
+                      fontSize: '0.9rem'
+                    }}
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Cant."
+                    value={item.cantidad}
+                    onChange={(e) => handleCambiarCantidadPremio(idx, e.target.value)}
+                    style={{
+                      width: '85px',
+                      padding: '8px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #475569',
+                      backgroundColor: '#0f172a',
+                      color: '#38bdf8',
+                      fontWeight: 'bold',
+                      fontSize: '0.9rem'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => eliminarFilaPremio(idx)}
+                    style={{
+                      padding: '8px 12px',
+                      background: '#7f1d1d',
+                      color: '#fca5a5',
+                      border: '1px solid #ef4444',
+                      borderRadius: '6px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold'
+                    }}
+                    title="Quitar premio"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.85rem', color: '#cbd5e1' }}>
+              <button
+                type="button"
+                onClick={agregarFilaPremio}
+                style={{ padding: '7px 14px', background: '#334155', color: '#fff', border: '1px solid #64748b', cursor: 'pointer', borderRadius: '6px', fontWeight: 'bold' }}
+              >
+                + Agregar Premio
+              </button>
+              <div>
+                Premios configurados: <strong style={{ color: '#34d399' }}>{totalPremiosConfigurados}</strong> | Suerte automática: <strong style={{ color: '#fbbf24' }}>{restantesSuerte}</strong> de {totalFoliosActuales}
+              </div>
+            </div>
+
+            {totalPremiosConfigurados > totalFoliosActuales && (
+              <div style={{ marginBottom: '12px', padding: '8px 12px', background: 'rgba(245, 158, 11, 0.15)', border: '1px solid #f59e0b', borderRadius: '6px', color: '#fcd34d', fontSize: '0.85rem' }}>
+                ⚠️ Sumaste más premios ({totalPremiosConfigurados}) que folios actuales ({totalFoliosActuales}). Se asignarán los primeros {totalFoliosActuales} al azar.
+              </div>
+            )}
+
+            <button onClick={asignarPremios} style={{ padding: '10px 20px', background: '#16a34a', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: '6px', fontWeight: 'bold' }}>
+              Guardar y Asignar Premios
+            </button>
           </div>
 
           <div className="seccion-crear" style={{ marginBottom: '20px', padding: '15px', background: '#1e293b', borderRadius: '8px' }}>
