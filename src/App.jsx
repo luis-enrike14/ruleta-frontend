@@ -460,6 +460,26 @@ function App() {
     }
   };
 
+  const generar50Pares = async () => {
+    if (!window.confirm("⚠️ ¿Generar lote de 50 pares (01-51 a 50-00)? Se reemplazarán los folios anteriores.")) return;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/admin/generar-50-pares`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setMensajeAdmin(`¡Éxito! Se generaron 50 pares (01-51 hasta 50-00). Procede a asignar premios y giros extra.`);
+        cargarFoliosAdmin();
+      } else {
+        setMensajeAdmin(data.error || 'Error al generar los 50 pares.');
+      }
+    } catch (err) {
+      setMensajeAdmin('Error de conexión.');
+    }
+  };
+
   const asignarPremios = async () => {
     const premiosValidos = premiosConfig
       .map(p => ({ premio: p.premio.trim(), cantidad: Math.max(0, parseInt(p.cantidad, 10) || 0) }))
@@ -652,15 +672,22 @@ function App() {
           <h2>Panel de Administración</h2>
 
           <div className="seccion-crear" style={{ marginBottom: '20px', padding: '15px', background: '#1e293b', borderRadius: '8px' }}>
-            <h3>🎲 Paso 1: Generar 100 Códigos</h3>
-            <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>Crea el lote de 100 códigos vacíos para el sorteo de forma instantánea.</p>
-            <button onClick={generar100Aleatorios} style={{ padding: '10px 20px', background: '#2563eb', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: '6px', fontWeight: 'bold' }}>Generar 100 Códigos</button>
+            <h3>🎲 Paso 1: Generar Códigos o Pares</h3>
+            <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>Crea 100 códigos individuales o 50 pares ordenados (01-51 a 50-00) de forma instantánea.</p>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <button onClick={generar100Aleatorios} style={{ padding: '10px 20px', background: '#2563eb', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: '6px', fontWeight: 'bold' }}>
+                Generar 100 Códigos
+              </button>
+              <button onClick={generar50Pares} style={{ padding: '10px 20px', background: '#7c3aed', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: '6px', fontWeight: 'bold' }}>
+                Generar 50 Pares (01-51 a 50-00)
+              </button>
+            </div>
           </div>
 
           <div className="seccion-crear" style={{ marginBottom: '20px', padding: '15px', background: '#1e293b', borderRadius: '8px' }}>
             <h3>🎁 Paso 2: Configurar y Asignar Premios</h3>
             <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
-              Define la cantidad y el valor de cada premio. La ruleta se adaptará automáticamente a tu lista y el resto de los {totalFoliosActuales} códigos quedarán como "Suerte para la próxima".
+              Define la cantidad y el valor de cada premio. La ruleta se adaptará automáticamente a tu lista y el resto de los {totalFoliosActuales} registros quedarán como "Suerte para la próxima".
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
@@ -877,7 +904,7 @@ function App() {
           <hr style={{ borderColor: '#334155', margin: '20px 0' }} />
 
           <div className="encabezado-tabla" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', margin: '15px 0', gap: '10px' }}>
-            <h3 style={{ margin: 0 }}>Lista de Folios Registrados ({folios.length} / 100)</h3>
+            <h3 style={{ margin: 0 }}>Lista de Folios Registrados ({folios.length} / {folios.length === 50 ? 50 : 100})</h3>
 
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               <button
@@ -898,7 +925,7 @@ function App() {
             <table className="tabla-folios" style={{ width: '100%', minWidth: '750px', borderCollapse: 'collapse', textAlign: 'left', color: '#ffffff', fontSize: '0.95rem' }}>
               <thead>
                 <tr style={{ background: '#1e293b', color: '#cbd5e1', position: 'sticky', top: 0, zIndex: 1 }}>
-                  <th style={{ padding: '10px', width: '60px' }}>#</th>
+                  <th style={{ padding: '10px', width: '90px' }}># / Par</th>
                   <th style={{ padding: '10px', width: '130px' }}>Folio</th>
                   <th style={{ padding: '10px', width: '180px' }}>Premio Preasignado</th>
                   <th style={{ padding: '10px', width: '100px', textAlign: 'center' }}>Giros Extra</th>
@@ -910,10 +937,12 @@ function App() {
               <tbody>
                 {folios.map((f, index) => {
                   const esGanador = f.premio_asignado && f.premio_asignado !== "Suerte para la próxima" && f.premio_asignado !== "Sin asignar";
-                  const numeroVisual = ((index + 1) % 100).toString().padStart(2, '0');
+                  const numeroVisual = f.etiqueta_par
+                    ? f.etiqueta_par
+                    : ((index + 1) % 100).toString().padStart(2, '0');
                   return (
                     <tr key={f.id} style={{ borderBottom: '1px solid #334155', backgroundColor: f.usado ? 'rgba(239, 68, 68, 0.1)' : 'transparent' }}>
-                      <td style={{ padding: '10px', color: '#94a3b8' }}>{numeroVisual}</td>
+                      <td style={{ padding: '10px', color: f.etiqueta_par ? '#fbbf24' : '#94a3b8', fontWeight: f.etiqueta_par ? 'bold' : 'normal' }}>{numeroVisual}</td>
                       <td style={{ padding: '10px' }}><strong style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: '1rem' }}>{f.codigo}</strong></td>
                       <td style={{ padding: '10px' }}>
                         <span style={{
@@ -984,7 +1013,9 @@ function App() {
                     foliosGanadoresOficiales.map((f, index) => {
                       const folioOriginal = folios.find(item => item.id === f.id || item.codigo === f.codigo);
                       const indiceOriginal = folioOriginal ? folios.indexOf(folioOriginal) : index;
-                      const numeroRealGanador = ((indiceOriginal + 1) % 100).toString().padStart(2, '0');
+                      const numeroRealGanador = folioOriginal?.etiqueta_par
+                        ? folioOriginal.etiqueta_par
+                        : ((indiceOriginal + 1) % 100).toString().padStart(2, '0');
 
                       return (
                         <tr key={f.id || index} style={{ borderBottom: '1px solid #334155', background: index % 2 === 0 ? 'rgba(30, 41, 59, 0.3)' : 'transparent' }}>
